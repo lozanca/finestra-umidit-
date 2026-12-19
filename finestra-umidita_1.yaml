@@ -1,0 +1,137 @@
+# Card "Apri la finestra o no?" — custom:button-card (HACS)
+# Confronta l'umidità ASSOLUTA (grammi d'acqua per m³) dentro e fuori:
+# con il 75% fuori a 8 °C l'aria è più secca di quella di casa al 50% a 20 °C.
+# DA VERIFICARE: gli entity_id di umidità/temperatura delle stanze
+# (Impostazioni → Entità → cerca "umidità") e sostituirli qui sotto se diversi.
+type: custom:button-card
+show_name: false
+show_icon: false
+show_state: false
+variables:
+  fuori_t: sensor.termometro_giardino_temperature
+  fuori_u: sensor.termometro_giardino_humidity          # DA VERIFICARE
+  stanze:
+    - nome: Camera
+      t: sensor.termometro_camera_temperature           # DA VERIFICARE
+      u: sensor.termometro_camera_humidity              # DA VERIFICARE
+    - nome: Camera Ivan
+      t: sensor.termometro_camera_ivan_temperature      # DA VERIFICARE
+      u: sensor.termometro_camera_ivan_humidity         # DA VERIFICARE
+    - nome: Lavanderia
+      t: sensor.termometro_lavanderia_temperature       # DA VERIFICARE
+      u: sensor.termometro_lavanderia_humidity          # DA VERIFICARE
+triggers_update:
+  - sensor.termometro_giardino_temperature
+  - sensor.termometro_giardino_humidity
+  - sensor.termometro_camera_temperature
+  - sensor.termometro_camera_humidity
+  - sensor.termometro_camera_ivan_temperature
+  - sensor.termometro_camera_ivan_humidity
+  - sensor.termometro_lavanderia_temperature
+  - sensor.termometro_lavanderia_humidity
+tap_action:
+  action: more-info
+  entity: sensor.termometro_giardino_humidity
+custom_fields:
+  contenuto: |
+    [[[
+      const C = { testo: '#E6E8EA', label: '#8A919B', stato: '#B8BDC2', sfondo2: '#26292D',
+                  ok: '#8FB59A', att: '#D4B06A', all: '#C97B7B', acc: '#7FA7C9' };
+      const num = (id) => { const v = parseFloat(states[id]?.state); return isNaN(v) ? null : v; };
+      // umidità assoluta in g/m³ (formula di Magnus)
+      const ah = (t, u) => (t === null || u === null) ? null
+        : 6.112 * Math.exp(17.67 * t / (t + 243.5)) * u * 2.1674 / (273.15 + t);
+      const f1 = (v) => v === null ? '—' : v.toFixed(1).replace('.', ',');
+      const colRh = (u) => u >= 65 ? C.all : u >= 55 ? C.att : C.ok;
+
+      const ft = num(variables.fuori_t), fu = num(variables.fuori_u), fa = ah(ft, fu);
+      const st = (variables.stanze || []).map(s => {
+        const t = num(s.t), u = num(s.u);
+        return { nome: s.nome, t, u, a: ah(t, u) };
+      }).filter(s => s.u !== null);
+      const peggio = st.reduce((m, s) => (!m || s.u > m.u) ? s : m, null);
+
+      let verdetto = 'Dati non disponibili', sotto = 'Controlla i sensori', col = C.stato, apri = false, gocce = false;
+      if (peggio && fa !== null) {
+        gocce = peggio.u >= 60;
+        if (peggio.u < 55) {
+          verdetto = 'Aria a posto'; col = C.ok;
+          sotto = 'Sotto il 55% in tutte le stanze';
+        } else if (fa < peggio.a - 1) {
+          verdetto = 'Apri 10 minuti'; col = C.acc; apri = true;
+          sotto = 'Fuori è più secca: ' + f1(fa) + ' g/m³ contro ' + f1(peggio.a) + ' in ' + peggio.nome.toLowerCase();
+        } else {
+          verdetto = 'Tieni chiuso'; col = C.att;
+          sotto = 'Fuori è più umida: ' + f1(fa) + ' g/m³ contro ' + f1(peggio.a);
+        }
+      }
+
+      // finestra disegnata
+      let fin = '<div style="position:relative;width:58px;height:70px;flex:none;">';
+      fin += '<div style="position:absolute;inset:0;border:3px solid #4A5059;border-radius:8px;background:' + (gocce ? 'rgba(184,189,194,0.18)' : '#1A1D20') + ';overflow:hidden;">';
+      fin += '<div style="position:absolute;left:50%;top:0;bottom:0;width:3px;margin-left:-1.5px;background:#4A5059;"></div>';
+      if (gocce) {
+        [[8, 0], [18, 0.7], [34, 0.3], [44, 1.1], [26, 1.5]].forEach(([x, d]) => {
+          fin += '<span style="position:absolute;left:' + x + 'px;top:6px;width:4px;height:6px;border-radius:50% 50% 50% 50% / 60% 60% 40% 40%;background:#B8BDC2;opacity:.8;animation:fi-goccia 2.4s ease-in infinite;animation-delay:' + d + 's;"></span>';
+        });
+      }
+      fin += '</div>';
+      if (apri) {
+        [[16, 0], [32, 0.4], [48, 0.8]].forEach(([y, d]) => {
+          fin += '<span style="position:absolute;right:-22px;top:' + y + 'px;width:12px;height:2px;border-radius:1px;background:' + C.acc + ';opacity:0;animation:fi-aria 1.6s ease-out infinite;animation-delay:' + d + 's;"></span>';
+        });
+      }
+      fin += '</div>';
+
+      let h = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">';
+      h += '<span style="font-size:11px;font-weight:600;letter-spacing:1.4px;color:' + C.label + ';">APRO LA FINESTRA?</span>';
+      h += '<span style="font-size:11px;color:' + C.stato + ';background:' + C.sfondo2 + ';border-radius:10px;padding:3px 8px;">Fuori ' + f1(ft) + '° · ' + (fu === null ? '—' : Math.round(fu)) + '%</span>';
+      h += '</div>';
+
+      h += '<div style="display:flex;align-items:center;gap:28px;margin-bottom:14px;">' + fin;
+      h += '<div style="min-width:0;"><div style="font-size:22px;font-weight:600;line-height:1.2;color:' + col + ';' + (apri ? 'animation:fi-pulse 2s ease-in-out infinite;' : '') + '">' + verdetto + '</div>';
+      h += '<div style="margin-top:4px;font-size:12px;line-height:1.35;color:' + C.stato + ';">' + sotto + '</div></div></div>';
+
+      st.forEach(s => {
+        const c = colRh(s.u);
+        h += '<div style="background:' + C.sfondo2 + ';border-radius:12px;padding:8px 10px;margin-top:6px;">';
+        h += '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:13px;">';
+        h += '<span style="color:' + C.testo + ';font-weight:500;">' + s.nome + '</span>';
+        h += '<span style="color:' + C.stato + ';font-size:12px;">' + f1(s.t) + '° · <b style="color:' + c + ';font-weight:600;">' + Math.round(s.u) + '%</b> · ' + f1(s.a) + ' g/m³</span></div>';
+        h += '<div style="margin-top:6px;height:4px;border-radius:2px;background:rgba(255,255,255,0.06);overflow:hidden;">';
+        h += '<div style="height:100%;width:' + Math.min(100, s.u) + '%;background:' + c + ';border-radius:2px;transition:width 1s ease;"></div></div></div>';
+      });
+      return h;
+    ]]]
+extra_styles: |
+  @keyframes fi-goccia {
+    0%   { transform: translateY(0);    opacity: 0; }
+    15%  { opacity: .85; }
+    100% { transform: translateY(52px); opacity: 0; }
+  }
+  @keyframes fi-aria {
+    0%   { transform: translateX(-6px); opacity: 0; }
+    30%  { opacity: .9; }
+    100% { transform: translateX(10px); opacity: 0; }
+  }
+  @keyframes fi-pulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: .65; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; }
+  }
+styles:
+  card:
+    - border-radius: 16px
+    - background-color: '#1E2124'
+    - border: 1px solid rgba(255,255,255,0.06)
+    - box-shadow: none
+    - padding: 14px
+  grid:
+    - grid-template-areas: '"contenuto"'
+    - grid-template-columns: 1fr
+  custom_fields:
+    contenuto:
+      - width: 100%
+      - justify-self: stretch
